@@ -19,7 +19,7 @@ skipped = {"antigravity", "this", "idlelib", "lib2to3", "test", "tkinter", "turt
 standard = [name for name in sys.stdlib_module_names if name not in skipped and not name.startswith("_")]
 packages = ["asyncio", "concurrent", "ctypes", "email", "html", "http", "importlib", "json", "logging", "urllib", "xml"]
 helpers = ["Cryptodome", "brotli", "certifi", "mutagen", "requests", "urllib3", "websockets"]
-hidden = standard + [m for name in packages + helpers for m in collect_submodules(name)]
+hidden = standard + [m for name in packages + helpers for m in collect_submodules(name, filter=lambda m: ".SelfTest" not in m)]
 hidden += ["demucs.hf", "demucs.htdemucs", "demucs.apply", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
            "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on", "pystray._win32"]
 hidden += collect_submodules("karaoke_studio")

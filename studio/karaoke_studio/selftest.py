@@ -16,6 +16,11 @@ def _song(rate: int, seconds: int) -> np.ndarray:
     t = np.arange(rate * seconds) / rate
     music = sum(0.08 * np.sin(2 * np.pi * hz * t) for hz in (110, 220, 277.2, 329.6))
     voice = 0.25 * np.sin(2 * np.pi * 330 * t + 4 * np.sin(2 * np.pi * 5 * t)) * (np.sin(2 * np.pi * 0.5 * t) > 0)
+    # Tiếng trống ở những lúc không đều: nhạc lặp y hệt thì không thể đo độ trễ.
+    random = np.random.default_rng(0)
+    for start in random.integers(0, len(t) - rate, seconds * 3):
+        hit = np.arange(rate // 8)
+        music[start : start + len(hit)] += 0.2 * random.normal(size=len(hit)) * np.exp(-hit / (rate * 0.02))
     return np.stack([music + voice] * 2).astype(np.float32)
 
 
