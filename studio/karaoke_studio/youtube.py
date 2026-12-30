@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -35,6 +36,18 @@ def video_id(url: str) -> str:
     return found
 
 
+def _deno() -> dict:
+    """YouTube cần một trình chạy JavaScript; dùng bản deno cài kèm."""
+    if hasattr(sys, "_MEIPASS"):
+        return {"path": str(Path(sys._MEIPASS) / "bin" / "deno.exe")}
+    try:
+        import deno
+
+        return {"path": str(deno.find_deno_bin())}
+    except (ImportError, FileNotFoundError):
+        return {}
+
+
 def download(video: str, folder: Path, on_progress: Callable[[float], None]) -> tuple[Path, dict]:
     from yt_dlp import YoutubeDL
     from yt_dlp.utils import DownloadError
@@ -47,7 +60,7 @@ def download(video: str, folder: Path, on_progress: Callable[[float], None]) -> 
     options = {
         "format": "bestaudio/best", "outtmpl": str(folder / "source.%(ext)s"), "noplaylist": True,
         "quiet": True, "no_warnings": True, "noprogress": True, "progress_hooks": [hook],
-        "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
+        "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(), "js_runtimes": {"deno": _deno()},
     }
     try:
         with YoutubeDL(options) as client:

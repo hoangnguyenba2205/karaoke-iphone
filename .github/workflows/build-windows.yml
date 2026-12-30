@@ -1,0 +1,74 @@
+name: Build Windows app
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install uv
+      - run: uv sync --group build --python 3.13
+      - name: Kiểm thử
+        run: uv run --no-sync pytest -q
+        env:
+          PYTHONUTF8: "1"
+      - name: Đóng gói
+        run: uv run --no-sync pyinstaller packaging/studio.spec --noconfirm --log-level WARN
+        env:
+          PYTHONUTF8: "1"
+      - name: Chạy thử trọn quy trình bằng bản đã đóng gói
+        shell: pwsh
+        env:
+          KARAOKE_HOME: ${{ runner.temp }}\home
+        run: |
+          $p = Start-Process dist\KaraokeStudio\KaraokeStudio.exe -ArgumentList '--self-test' -PassThru
+          if (-not $p.WaitForExit(900000)) { $p.Kill(); throw 'Quá 15 phút' }
+          Get-Content "$env:KARAOKE_HOME\self-test.json" -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "Mã lỗi $($p.ExitCode)" }
+      - name: Mở cửa sổ app và chụp màn hình
+        shell: pwsh
+        env:
+          KARAOKE_HOME: ${{ runner.temp }}\home
+        run: |
+          $p = Start-Process dist\KaraokeStudio\KaraokeStudio.exe -PassThru
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$pwd\dist\window.png")
+          Get-Content "$env:KARAOKE_HOME\studio.log" -Encoding utf8
+          $token = Get-Content "$env:KARAOKE_HOME\token.txt"
+          Invoke-RestMethod http://127.0.0.1:8765/api/app -Headers @{ Authorization = "Bearer $token" }
+          if ($p.HasExited) { throw 'App tự đóng' }
+          Stop-Process $p
+      - name: Tạo bộ cài
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+          & $iscc /Qp packaging\installer.iss
+          if ($LASTEXITCODE) { throw 'Không tạo được bộ cài' }
+          Get-ChildItem dist\*.exe | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window
+          path: studio/dist/window.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KaraokeStudio-Setup
+          path: studio/dist/KaraokeStudio-Setup.exe
+          compression-level: 0
+          retention-days: 14

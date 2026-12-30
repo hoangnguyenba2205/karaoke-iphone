@@ -11,7 +11,6 @@ import numpy as np
 
 from .text import spoken
 
-MODEL_ID = "nguyenvulebinh/lyric-alignment"
 RATE = 16000
 FRAME = 320 / RATE  # mỗi khung đầu ra dài 20 ms
 BLANK, SPACE = 95, 0
@@ -19,51 +18,11 @@ BLANK, SPACE = 95, 0
 
 @lru_cache(maxsize=1)
 def _load():
-    """Mô hình có thêm ba lớp trước lớp phân loại mà `Wav2Vec2ForCTC` không có sẵn.
-
-    Nạp thẳng bằng lớp chuẩn sẽ bỏ qua các lớp này và cho kết quả vô nghĩa.
-    """
-    import json
-
-    import torch
-    from huggingface_hub import hf_hub_download
-    from torch import nn
-    from transformers import Wav2Vec2Config, Wav2Vec2Model
-
+    from .acoustic import load
     from .separate import device
 
-    config = Wav2Vec2Config.from_pretrained(MODEL_ID)
-    with open(hf_hub_download(MODEL_ID, "vocab.json"), encoding="utf-8") as file:
-        vocab = json.load(file)
-    size = config.hidden_size
-
-    class LyricModel(nn.Module):
-        def __init__(self) -> None:
-            super().__init__()
-            self.wav2vec2 = Wav2Vec2Model(config)
-            self.feature_transform = nn.Sequential()
-            for i in (1, 2, 3):
-                self.feature_transform.add_module(f"linear{i}", nn.Linear(size, size))
-                self.feature_transform.add_module(f"bn{i}", nn.BatchNorm1d(size))
-                self.feature_transform.add_module(f"activation{i}", nn.LeakyReLU())
-            self.lm_head = nn.Linear(size, config.vocab_size)
-
-        def forward(self, audio: torch.Tensor) -> torch.Tensor:
-            hidden = self.wav2vec2(audio).last_hidden_state[0]
-            return self.lm_head(self.feature_transform(hidden))
-
-    model = LyricModel()
-    weights = torch.load(hf_hub_download(MODEL_ID, "pytorch_model.bin"), map_location="cpu", weights_only=True)
-    # Tên tham số weight norm đã đổi trong các bản PyTorch mới.
-    renamed = {
-        name.replace("conv.weight_g", "conv.parametrizations.weight.original0")
-            .replace("conv.weight_v", "conv.parametrizations.weight.original1"): value
-        for name, value in weights.items()
-    }
-    missing, unexpected = model.load_state_dict(renamed, strict=False)
-    if missing or unexpected:
-        raise RuntimeError(f"Mô hình khớp lời không đúng cấu trúc: {missing[:3]} {unexpected[:3]}")
-    return model.eval().to(device()), vocab
+    model, vocab = load()
+    return model.to(device()), vocab
 
 
 def vocabulary() -> dict[str, int]:

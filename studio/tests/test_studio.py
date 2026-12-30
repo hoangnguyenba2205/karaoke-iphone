@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from karaoke_studio import align, audio, bundle, lyrics, pipeline, pitch, text, youtube
+from karaoke_studio import align, audio, bundle, lyrics, pipeline, pitch, separate, takes, text, updates, youtube
 from karaoke_studio.jobs import Library
-from karaoke_studio.server import create_app
+from karaoke_studio.server import Desktop, create_app
 
 
 @pytest.mark.parametrize("url", [
@@ -160,3 +160,110 @@ def test_uncovered_detects_missing_chorus():
     loud = np.zeros(50 * 40)
     loud[50 * 5 : 50 * 35] = 0.2
     assert pipeline._uncovered([{"start": 5, "end": 15}], loud) == pytest.approx(19.5, abs=0.1)
+
+
+RATE = audio.SAMPLE_RATE
+
+
+def _music(seconds=6):
+    t = np.arange(RATE * seconds) / RATE
+    noise = np.random.default_rng(1).normal(size=len(t)) * np.exp(-(t % 0.5) * 12)
+    return (0.2 * noise + 0.1 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+
+
+def _heard(delay, bleed=0.2):
+    """Micro nghe nhạc từ loa trễ `delay` giây, lẫn với giọng hát to hơn nhạc."""
+    played = _music()
+    t = np.arange(len(played)) / RATE
+    voice = 0.4 * np.sin(2 * np.pi * 300 * t + 5 * np.sin(2 * np.pi * 6 * t))
+    late = np.concatenate([np.zeros(round(delay * RATE)), played])[: len(played)]
+    return (bleed * late + voice + 0.003 * np.random.default_rng(2).normal(size=len(t))).astype(np.float32), played
+
+
+@pytest.mark.parametrize("delay", [0.02, 0.18, 0.45])
+def test_measures_speaker_delay(delay):
+    found, confidence = takes.measure_delay(*_heard(delay), RATE)
+    assert found == pytest.approx(delay, abs=0.002)
+    assert confidence > takes.MIN_CONFIDENCE
+
+
+def test_headphones_give_no_reliable_delay():
+    _, confidence = takes.measure_delay(*_heard(0.2, bleed=0), RATE)
+    assert confidence < takes.MIN_CONFIDENCE
+    assert takes.measure_delay(np.zeros(RATE * 2), np.zeros(RATE * 2), RATE) == (0.0, 0.0)
+
+
+def _wav(tmp_path, *channels):
+    path = tmp_path / "in.wav"
+    audio._run(["-f", "f32le", "-ac", str(len(channels)), "-ar", str(RATE), "-i", "-", str(path)],
+               stdin=np.stack(channels).T.astype(np.float32).tobytes())
+    return path
+
+
+@pytest.fixture
+def song(client):
+    job = client.post("/api/jobs/upload", files={"file": ("Bài.mp3", b"x")}, data={"title": "Bài"}).json()
+    return f"/api/songs/{_finish(client, job)['songId']}"
+
+
+def test_take_from_speaker(client, song, tmp_path, monkeypatch):
+    monkeypatch.setattr(separate, "separate", lambda mix, progress: (mix * 0, mix))
+    recording = _wav(tmp_path, *_heard(0.25)).read_bytes()
+    form = {"key": -2, "song_start": 1.0, "fallback_delay": 0.05}
+    take = client.post(f"{song}/takes", files={"file": ("r.wav", recording)}, data=form).json()
+    assert take["delayMeasured"] and take["segments"][0]["file"] == "voice-0.m4a"
+    assert take["segments"][0]["songStart"] == pytest.approx(0.75, abs=0.003)
+    assert [t["id"] for t in client.get(f"{song}/takes").json()] == [take["id"]]
+    assert client.get(f"{song}/takes/{take['id']}/voice.m4a").status_code == 200
+    assert client.put(f"{song}/takes/{take['id']}/mix", json={"voice": 0.5}).json()["mix"]["voice"] == 0.5
+    assert client.delete(f"{song}/takes/{take['id']}").status_code == 204
+    assert client.get(f"{song}/takes").json() == []
+
+
+def test_take_with_headphones_is_not_filtered(client, song, tmp_path):
+    recording = _wav(tmp_path, *_heard(0.2, bleed=0)).read_bytes()
+    form = {"key": 0, "song_start": 0, "fallback_delay": 0.05}
+    take = client.post(f"{song}/takes", files={"file": ("r.wav", recording)}, data=form).json()
+    assert not take["delayMeasured"] and take["segments"] == [{"file": "raw-0.m4a", "songStart": -0.05, "duration": 6.0}]
+
+
+def test_export_names_file_safely(client, song, tmp_path, monkeypatch):
+    monkeypatch.setenv("KARAOKE_EXPORTS", str(tmp_path / "out"))
+    client.patch(song, json={"title": 'A/B: "C"?'})
+    path = client.post(f"{song}/export", files={"file": ("m.wav", _wav(tmp_path, _music(1), _music(1)).read_bytes())}).json()["path"]
+    assert path.startswith(str(tmp_path / "out" / "A B   C"))
+    assert audio.decode(path).shape[1] > RATE * 0.9
+
+
+def test_song_files_and_settings(client, song):
+    assert client.get(f"{song}/files/lyrics.json").status_code == 200
+    assert client.get(f"{song}/files/emissions.npy").status_code == 404
+    assert client.get(f"{song}/settings").json()["key"] == 0
+    assert client.put(f"{song}/settings", json={"key": 3}).json()["key"] == 3
+    assert client.get(f"{song}/settings").json()["key"] == 3
+    assert client.put(f"{song}/settings", json={"key": 30}).status_code == 422
+    assert client.delete(song).status_code == 204
+    assert client.get("/api/songs").json() == []
+
+
+def test_desktop_actions(tmp_path):
+    shown = []
+    desktop = Desktop()
+    desktop.show = lambda: shown.append(1)
+    desktop.autostart = lambda enabled: bool(enabled)
+    client = TestClient(create_app(Library(tmp_path, create=_fake_create), "k", "http://x", desktop))
+    assert client.post("/api/app/show").status_code == 401 and not shown
+    client.headers["Authorization"] = "Bearer k"
+    assert client.post("/api/app/show").status_code == 204 and shown
+    assert client.put("/api/app/autostart?enabled=true").json() is True
+    assert client.get("/api/app").json() == {"models": {"status": "ready", "progress": 1}, "autostart": False}
+
+
+def test_update_prefers_newest(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.path", [])
+    (tmp_path / "bundled" / "2026.12.12").mkdir(parents=True)
+    assert updates.activate(tmp_path, tmp_path / "bundled") == "2026.12.12"
+    (tmp_path / "yt-dlp" / "2027.1.3").mkdir(parents=True)
+    (tmp_path / "yt-dlp" / "2028.1.1.tmp").mkdir()
+    assert updates.activate(tmp_path, tmp_path / "bundled") == "2027.1.3"
+    assert updates.activate(tmp_path / "none", None) == ""

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Karaoke Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="side">
+  <h1>Bài hát</h1>
+  <button id="new" class="primary">Tạo bài mới</button>
+  <input id="search" type="search" placeholder="Tên bài hoặc ca sĩ" aria-label="Tìm bài">
+  <div id="setup" class="card" hidden></div>
+  <ul id="jobs" aria-label="Đang tạo"></ul>
+  <nav id="songs" aria-label="Bài hát"></nav>
+  <button id="settings" class="quiet">Cài đặt và ghép nối iPhone</button>
+</aside>
+<main id="main" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

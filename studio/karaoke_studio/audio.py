@@ -10,13 +10,17 @@ import numpy as np
 SAMPLE_RATE = 44100
 
 
+# Không để ffmpeg nháy cửa sổ lệnh khi chạy từ app Windows.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 class AudioError(RuntimeError):
     pass
 
 
 def _run(args: list[str], stdin: bytes | None = None) -> bytes:
     cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", *args]
-    result = subprocess.run(cmd, input=stdin, capture_output=True)
+    result = subprocess.run(cmd, input=stdin, capture_output=True, creationflags=_NO_WINDOW)
     if result.returncode != 0:
         raise AudioError(result.stderr.decode("utf-8", "replace").strip()[-500:])
     return result.stdout

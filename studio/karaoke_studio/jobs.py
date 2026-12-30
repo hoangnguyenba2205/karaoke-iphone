@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import audio, bundle, pipeline, youtube
+from . import audio, bundle, models, pipeline, youtube
 
 log = logging.getLogger("karaoke_studio")
 # Tỉ trọng thời gian của từng bước, để thanh tiến độ chạy đều.
@@ -36,7 +36,9 @@ class Job:
 
 
 class Library:
-    def __init__(self, root: Path, create: Callable[..., dict] = pipeline.create) -> None:
+    def __init__(
+        self, root: Path, create: Callable[..., dict] = pipeline.create, models_store: models.ModelStore | None = None,
+    ) -> None:
         self.songs_root = root / "songs"
         self.work_root = root / "work"
         self.songs_root.mkdir(parents=True, exist_ok=True)
@@ -44,9 +46,11 @@ class Library:
         for leftover in self.work_root.iterdir():
             pipeline.discard(leftover)
         self._create = create
+        self.models = models_store
         self._jobs: dict[str, Job] = {}
         self._queue: queue.Queue[Job] = queue.Queue()
-        self.align_lock = threading.Lock()
+        # Tách giọng và khớp lời dùng gần hết máy, nên mỗi lúc chỉ làm một việc.
+        self.busy = threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
     # --- bài hát ---
@@ -60,12 +64,22 @@ class Library:
         found = [bundle.read_json(path) for path in self.songs_root.glob("*/manifest.json")]
         return sorted(found, key=lambda m: -m["createdAt"])
 
+    def delete(self, song_id: str) -> None:
+        folder = self.folder(song_id)
+        if folder:
+            pipeline.discard(folder)
+
     # --- hàng đợi ---
     def jobs(self) -> list[dict]:
         return [job.public() for job in sorted(self._jobs.values(), key=lambda j: -j.created)]
 
     def job(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
+
+    def dismiss(self, job_id: str) -> None:
+        job = self._jobs.get(job_id)
+        if job and job.status in {"done", "failed"}:
+            del self._jobs[job_id]
 
     def workspace(self) -> tuple[str, Path]:
         song_id = uuid.uuid4().hex
@@ -76,7 +90,7 @@ class Library:
     def submit(self, label: str, song_id: str, **options) -> Job:
         video = options.get("video")
         if video:
-            for job in self._jobs.values():
+            for job in list(self._jobs.values()):
                 if job.options.get("video") == video and job.status in {"queued", "running"}:
                     pipeline.discard(self.work_root / song_id)
                     return job
@@ -96,10 +110,13 @@ class Library:
                 job.stage, job.progress = stage, round(begin + share * min(1.0, value), 3)
 
             try:
-                manifest = self._create(folder, job.song_id, progress, **job.options)
+                if self.models:
+                    self.models.ensure()
+                with self.busy:
+                    manifest = self._create(folder, job.song_id, progress, **job.options)
                 folder.rename(self.songs_root / job.song_id)
                 job.label, job.progress, job.stage, job.status = manifest["title"], 1.0, "done", "done"
-            except (youtube.YouTubeError, audio.AudioError) as error:
+            except (youtube.YouTubeError, audio.AudioError, models.ModelError) as error:
                 job.error, job.status = str(error), "failed"
             except Exception as error:  # một bài hỏng không được làm dừng hàng đợi
                 log.exception("Lỗi khi tạo bài %s", job.label)

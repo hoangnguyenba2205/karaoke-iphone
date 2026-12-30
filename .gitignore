@@ -4,5 +4,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.xcodeproj
-build/
+ios/build/
 .DS_Store
+studio/dist/
+studio/build/
+studio/packaging/stage/
