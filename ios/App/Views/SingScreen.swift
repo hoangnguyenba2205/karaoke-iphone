@@ -48,6 +48,7 @@ private struct SingView: View {
     @State private var showsEditor = false
     @State private var scrubbing: Double?
     @State private var problem: String?
+    @AppStorage("filtersSpeaker") private var filtersSpeaker = true
 
     var body: some View {
         TimelineView(.animation(paused: player.state != .playing)) { _ in
@@ -164,7 +165,9 @@ private struct SingView: View {
         VStack(spacing: 12) {
             KeyStepper(key: $player.key)
             if verticalSize != .compact, !AudioSession.hasHeadphones {
-                Text("Đeo tai nghe để bản thu chỉ có giọng bạn, không lẫn nhạc từ loa.")
+                Text(filtersSpeaker
+                    ? "Đang dùng loa ngoài. App sẽ lọc bớt tiếng nhạc lọt vào micro."
+                    : "Đang dùng loa ngoài. Bản thu sẽ lẫn cả tiếng nhạc.")
                     .font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
             }
             HStack(spacing: 12) {
@@ -216,7 +219,7 @@ private struct SingView: View {
             do {
                 let (id, folder) = try library.newTakeFolder(for: song)
                 recordingTake = id
-                player.prepareRecording(in: folder)
+                player.prepareRecording(in: folder, filtersSpeaker: filtersSpeaker)
                 player.play()
                 if player.problem != nil { abandonRecording() }
             } catch {
@@ -315,6 +318,7 @@ private struct SingOptions: View {
     @Environment(\.dismiss) private var dismiss
     @State private var takes: [Take] = []
     @State private var opened: Take?
+    @AppStorage("filtersSpeaker") private var filtersSpeaker = true
 
     var body: some View {
         NavigationStack {
@@ -330,6 +334,11 @@ private struct SingOptions: View {
                         LabeledSlider(
                             title: "Lời hiện sớm hoặc muộn", value: $lyricOffset, range: -2...2, step: 0.05, format: Format.offset)
                         Button("Sửa lời và thời gian", action: editLyrics)
+                    }
+                    Panel {
+                        Toggle("Lọc tiếng nhạc khi thu bằng loa ngoài", isOn: $filtersSpeaker)
+                        Text("Tắt nếu giọng thu bị méo hoặc nhạc phát nhỏ đi. Đeo tai nghe thì không cần lọc.")
+                            .font(.footnote).foregroundStyle(Theme.dim)
                     }
                     if !takes.isEmpty {
                         Panel {

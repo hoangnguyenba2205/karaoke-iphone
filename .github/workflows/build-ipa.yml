@@ -1,20 +1,31 @@
 name: Build IPA
-# Chỉ chạy khi bấm tay: máy macOS tốn phút Actions nhanh hơn máy Linux nhiều lần.
-on: workflow_dispatch
+# Chỉ chạy khi bấm tay. Chỉ dùng máy tiêu chuẩn vì loại lớn hơn bị tính tiền cả với repo công khai.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Máy build. Đổi sang loại khác khi loại này xếp hàng quá lâu.
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15, macos-15-intel]
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-ipa
+  group: build-ipa-${{ inputs.runner }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Chọn Xcode mới nhất trên máy
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|rc' | sort -V | tail -1)
+          sudo xcode-select -s "$xcode" && xcodebuild -version
       - name: Tạo project Xcode
         run: |
           brew install xcodegen

@@ -27,6 +27,7 @@ final class SongPlayer {
     private var generation = 0
     private var recorder: MicRecorder?
     private var takeFolder: URL?
+    private var filtersSpeaker = false
     private var segments: [Take.Segment] = []
     private var observers: [NSObjectProtocol] = []
 
@@ -64,8 +65,10 @@ final class SongPlayer {
     // MARK: Điều khiển
 
     /// Bật thu vào thư mục này từ lần phát kế tiếp.
-    func prepareRecording(in folder: URL) {
+    /// `filtersSpeaker`: nhờ iOS lọc tiếng nhạc từ loa ngoài lọt vào micro.
+    func prepareRecording(in folder: URL, filtersSpeaker: Bool) {
         takeFolder = folder
+        self.filtersSpeaker = filtersSpeaker
         segments = []
     }
 
@@ -162,6 +165,15 @@ final class SongPlayer {
     private func startMicrophone() throws {
         guard let takeFolder else { return }
         let input = engine.inputNode
+        // Có tai nghe thì không lọc, để giữ giọng tự nhiên nhất.
+        let filters = filtersSpeaker && !AudioSession.hasHeadphones
+        if input.isVoiceProcessingEnabled != filters {
+            try input.setVoiceProcessingEnabled(filters)
+        }
+        if filters {
+            // Bộ lọc làm cho cuộc gọi hay tự tăng giảm âm lượng, làm hỏng chỗ hát to nhỏ.
+            input.isVoiceProcessingAGCEnabled = false
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw StudioError(errorDescription: "Micro đang được app khác sử dụng.")
