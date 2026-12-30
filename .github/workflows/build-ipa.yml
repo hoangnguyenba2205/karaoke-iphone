@@ -1,0 +1,38 @@
+name: Build IPA
+# Chỉ chạy khi bấm tay: máy macOS tốn phút Actions nhanh hơn máy Linux nhiều lần.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tạo project Xcode
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build (chưa ký)
+        run: |
+          set -o pipefail
+          cd ios && xcodebuild -project Karaoke.xcodeproj -scheme Karaoke -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|warning: .*App/|BUILD" || { grep -A5 "error:" build.log; exit 1; }
+      - name: Đóng gói IPA
+        run: |
+          cd ios && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Karaoke.app Payload/
+          zip -qry Karaoke-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Karaoke-unsigned-ipa
+          path: ios/Karaoke-unsigned.ipa
+          retention-days: 7

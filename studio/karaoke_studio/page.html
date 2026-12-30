@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Karaoke Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#111417;--panel:#1b2024;--line:#2d343a;--text:#f2f0eb;--dim:#9ba5ad;--accent:#ffb84d;--bad:#ff8375}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:40px 24px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:40px}
+h1{font-size:26px;margin:0 0 24px}h2{font-size:17px;margin:32px 0 8px}
+label{display:block;color:var(--dim);font-size:14px;margin:14px 0 4px}
+input,textarea{width:100%;background:var(--panel);border:1px solid var(--line);color:inherit;border-radius:8px;padding:10px 12px;font:inherit}
+textarea{min-height:110px;resize:vertical}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{margin-top:16px;background:var(--accent);color:#231600;border:0;border-radius:8px;padding:11px 20px;font:600 16px/1.2 inherit;font-family:inherit;cursor:pointer}
+button:disabled{opacity:.5}
+aside img{width:100%;background:#fff;border-radius:12px;display:block}
+aside p,.dim{color:var(--dim);font-size:14px}
+ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:1px solid var(--line)}
+progress{width:100%;height:6px;accent-color:var(--accent)}
+.bad{color:var(--bad)}
+@media(max-width:720px){main{grid-template-columns:1fr}}
+</style>
+<main>
+<section>
+<h1>Karaoke Studio</h1>
+<form id="form">
+<label for="url">Link YouTube</label><input id="url" autocomplete="off" placeholder="https://youtu.be/…">
+<label for="file">Hoặc chọn file nhạc</label><input id="file" type="file" accept="audio/*,video/mp4,video/webm">
+<label for="lyrics">Lời bài hát (để trống thì tự tìm)</label><textarea id="lyrics"></textarea>
+<button id="go">Tạo bản karaoke</button> <span id="note" class="bad" role="status"></span>
+</form>
+<h2>Đang xử lý</h2><ul id="jobs"></ul>
+<h2>Bài đã tạo</h2><ul id="songs"></ul>
+</section>
+<aside>
+<h2 style="margin-top:0">Ghép nối iPhone</h2>
+<img id="qr" alt="Mã QR để ghép nối app trên iPhone">
+<p>Mở Camera trên iPhone, quét mã này rồi chọn mở bằng app Karaoke. Hai máy phải dùng chung Wi-Fi. Không gửi mã này cho người lạ.</p>
+</aside>
+</main>
+<script>
+const token=location.hash.slice(1)||sessionStorage.token||"";sessionStorage.token=token;
+const $=id=>document.getElementById(id),head={Authorization:"Bearer "+token};
+const stages={queued:"Đang chờ",download:"Đang tải nhạc",separate:"Đang tách giọng",lyrics:"Đang khớp lời",package:"Đang đóng gói"};
+$("qr").src="/api/pair.svg?key="+encodeURIComponent(token);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+async function api(path,options={}){
+  const r=await fetch(path,{...options,headers:{...head,...options.headers}});
+  const body=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(typeof body.detail==="string"?body.detail:"Máy tính báo lỗi "+r.status);
+  return body}
+async function refresh(){
+  try{
+    const [jobs,songs]=await Promise.all([api("/api/jobs"),api("/api/songs")]);
+    const open=jobs.filter(j=>j.status!=="done");
+    $("jobs").replaceChildren(...(open.length?open.map(j=>{
+      const li=document.createElement("li");li.append(el("div",j.label));
+      if(j.status==="failed")li.append(el("div",j.error,"bad"));
+      else{const p=document.createElement("progress");p.value=j.progress;li.append(p,el("div",stages[j.stage]||"","dim"))}
+      return li}):[el("li","Không có bài nào đang chờ.","dim")]));
+    $("songs").replaceChildren(...(songs.length?songs.map(s=>{
+      const li=document.createElement("li");li.append(el("div",s.title),el("div",s.artist||"Chưa rõ ca sĩ","dim"));return li})
+      :[el("li","Chưa có bài nào. Dán một link ở trên để bắt đầu.","dim")]));
+  }catch(e){$("note").textContent=e.message}
+  setTimeout(refresh,2000)}
+$("form").onsubmit=async e=>{
+  e.preventDefault();$("note").textContent="";$("go").disabled=true;
+  try{
+    const file=$("file").files[0],lyrics=$("lyrics").value;
+    if(file){const f=new FormData();f.append("file",file);f.append("lyrics",lyrics);await api("/api/jobs/upload",{method:"POST",body:f})}
+    else await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:$("url").value,lyrics})});
+    $("form").reset()
+  }catch(x){$("note").textContent=x.message}
+  $("go").disabled=false};
+refresh();
+</script>
