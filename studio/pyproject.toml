@@ -7,7 +7,7 @@ dependencies = [
     "demucs>=4.1",
     "fastapi>=0.115",
     "imageio-ffmpeg>=0.5",
-    "numpy>=1.26",
+    "numpy>=2.1",
     "python-multipart>=0.0.12",
     "pillow>=11",
     "pystray>=0.19; sys_platform == 'win32'",

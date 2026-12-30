@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, bundle, pipeline, separate
+from . import audio, bundle, echo, pipeline, separate
 
 MAX_DELAY = 1.2
 MIN_CONFIDENCE = 8.0
@@ -75,7 +75,9 @@ def create(
         name = "raw-0.m4a"
         # Không nghe thấy nhạc trong micro nghĩa là đang đeo tai nghe, khỏi cần lọc.
         if clean and measured:
-            _, voice = separate.separate(microphone, progress)
+            # Trừ bản nhạc đã biết trước, rồi để mô hình tách giọng dọn nốt phần loa làm méo.
+            voice = echo.subtract(samples[0], samples[1], round(delay * audio.SAMPLE_RATE))
+            _, voice = separate.separate(np.stack([voice, voice]), progress)
             audio.encode_m4a(voice.mean(axis=0, keepdims=True), folder / "voice-0.m4a", bitrate="160k")
             name = "voice-0.m4a"
         take = {

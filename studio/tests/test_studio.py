@@ -267,3 +267,19 @@ def test_update_prefers_newest(tmp_path, monkeypatch):
     (tmp_path / "yt-dlp" / "2028.1.1.tmp").mkdir()
     assert updates.activate(tmp_path, tmp_path / "bundled") == "2027.1.3"
     assert updates.activate(tmp_path / "none", None) == ""
+
+
+def test_subtracts_known_music_but_keeps_the_voice():
+    from karaoke_studio import echo
+
+    rate, random = audio.SAMPLE_RATE, np.random.default_rng(1)
+    count = rate * 10
+    music = (random.normal(size=count) * 0.1).astype(np.float32)
+    clock = np.arange(count) / rate
+    voice = (0.2 * np.sin(2 * np.pi * 220 * clock + 3 * np.sin(2 * np.pi * 5 * clock)) * (np.sin(2 * np.pi * 0.4 * clock) > 0)).astype(np.float32)
+    delay = int(0.2 * rate)
+    leak = np.convolve(np.pad(music, (delay, 0))[:count], [1, 0, 0.4, -0.2])[:count].astype(np.float32)
+    cleaned = echo.subtract(voice + leak, music, delay)
+    before, after = np.sum(leak**2), np.sum((cleaned - voice) ** 2)
+    assert cleaned.shape == voice.shape
+    assert 10 * np.log10(before / after) > 12
