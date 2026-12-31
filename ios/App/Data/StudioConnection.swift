@@ -29,6 +29,8 @@ struct AlignedLyrics: Codable {
     var manifest: SongManifest
 }
 
+private struct StudioProblem: Decodable { var detail: String }
+
 struct StudioError: LocalizedError {
     var errorDescription: String?
 }
@@ -144,7 +146,7 @@ final class StudioConnection {
         guard let link = link ?? self.link else {
             throw StudioError(errorDescription: "Chưa ghép nối với máy tính.")
         }
-        var request = request(path, link: link)
+        var request = self.request(path, link: link)
         request.httpMethod = method
         request.httpBody = body
         if body != nil {
@@ -153,8 +155,7 @@ final class StudioConnection {
         }
         let (data, response) = try await Self.session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status else {
-            struct Problem: Decodable { var detail: String }
-            let detail = (try? JSONDecoder().decode(Problem.self, from: data))?.detail
+            let detail = (try? JSONDecoder().decode(StudioProblem.self, from: data))?.detail
             throw StudioError(errorDescription: detail ?? "Máy tính báo lỗi. Hãy thử lại.")
         }
         return try JSONDecoder().decode(Value.self, from: data)

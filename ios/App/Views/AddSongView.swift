@@ -114,7 +114,7 @@ struct PairingHelp: View {
     var body: some View {
         Panel {
             Text("Ghép nối với máy tính").font(.headline)
-            Text("1. Trên máy tính, chạy start.bat để mở Karaoke Studio.")
+            Text("1. Mở app Karaoke Studio trên máy tính.")
             Text("2. Cho iPhone và máy tính dùng chung Wi-Fi.")
             Text("3. Mở app Camera trên iPhone, quét mã QR trên màn hình máy tính và chọn mở bằng Karaoke.")
         }

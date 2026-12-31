@@ -1,5 +1,6 @@
 import AVFoundation
 import KaraokeCore
+import Observation
 
 /// Trộn giọng đã thu với nhạc nền. Nghe thử và xuất file dùng chung một sơ đồ nên nghe giống nhau.
 @MainActor @Observable

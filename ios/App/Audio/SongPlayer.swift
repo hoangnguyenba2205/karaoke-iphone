@@ -220,7 +220,7 @@ final class SongPlayer {
 
     func shutdown() {
         stop()
-        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
     }
 }
